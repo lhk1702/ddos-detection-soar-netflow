@@ -1,0 +1,194 @@
+# alert-rules.yml - luật phát hiện DDoS cho Prometheus
+#
+# - Đường cơ sở (baseline) động: trung vị trượt 10 phút của tốc độ gói (offset 1m, độ phân giải 15s),
+#   có sàn tối thiểu 50 pps. Hai baseline riêng cho TCP:80 và UDP. Trung vị không bị chính cuộc tấn công
+#   đang diễn ra kéo lệch như trung bình.
+# - Hai mức cảnh báo loại trừ nhau:
+#     Warning : 150% < tốc độ gói / baseline <= 250%  (hoặc 50 < số kết nối TCP <= 150)
+#     Critical: > 250% baseline                       (hoặc số kết nối TCP > 150)
+# - Phân biệt SYN Flood và HTTP Flood theo kích thước gói trung bình: < 150 B là SYN, >= 150 B là HTTP.
+# - keep_firing_for: 1m ở các luật Critical (cần Prometheus >= 2.42) kết hợp inhibit_rules trong
+#   alertmanager.yml để không phát sinh tin Warning thừa khi cuộc tấn công đang suy giảm.
+# - Nhãn attack_type và action khớp với soar/soar_goflow.py.
+# - Địa chỉ 10.0.20.10 là máy chủ web trong mô hình lab, sửa lại nếu dùng địa chỉ khác.
+
+groups:
+  - name: soar-baseline
+    interval: 30s
+    rules:
+      - record: webserver:baseline_tcp80_pps
+        expr: |
+          clamp_min(
+            quantile_over_time(
+              0.5,
+              (sum(rate(goflow_packets_total{dst_ip="10.0.20.10", proto="TCP", dst_port="80"}[1m])))[10m:15s] offset 1m
+            ) or vector(0),
+            50
+          )
+
+      - record: webserver:baseline_udp_pps
+        expr: |
+          clamp_min(
+            quantile_over_time(
+              0.5,
+              (sum(rate(goflow_packets_total{dst_ip="10.0.20.10", proto="UDP"}[1m])))[10m:15s] offset 1m
+            ) or vector(0),
+            50
+          )
+
+  - name: ddos-detection-rules
+    interval: 5s
+    rules:
+      # ==========================================
+      # 1. SYN FLOOD (gói tin nhỏ, trung bình < 150B)
+      # ==========================================
+      - alert: SYN_Flood_Warning
+        expr: |
+          (
+            (sum(rate(goflow_packets_total{dst_ip="10.0.20.10", proto="TCP", dst_port="80"}[1m])) / webserver:baseline_tcp80_pps) * 100 > 150
+          )
+          and
+          (
+            (sum(rate(goflow_packets_total{dst_ip="10.0.20.10", proto="TCP", dst_port="80"}[1m])) / webserver:baseline_tcp80_pps) * 100 <= 250
+          )
+          and
+          (
+            (sum(rate(goflow_bytes_total{dst_ip="10.0.20.10", proto="TCP", dst_port="80"}[1m]))
+            / clamp_min(sum(rate(goflow_packets_total{dst_ip="10.0.20.10", proto="TCP", dst_port="80"}[1m])), 1)) < 150
+          )
+        for: 5s
+        labels:
+          severity: warning
+          attack_type: "SYN Flood"
+          action: alert_only
+        annotations:
+          cause: "Lưu lượng TCP tăng nhẹ. Kích thước gói trung bình < 150B (Dấu hiệu SYN)."
+
+      - alert: SYN_Flood_Critical
+        expr: |
+          (
+            (sum(rate(goflow_packets_total{dst_ip="10.0.20.10", proto="TCP", dst_port="80"}[1m])) / webserver:baseline_tcp80_pps) * 100 > 250
+          )
+          and
+          (
+            (sum(rate(goflow_bytes_total{dst_ip="10.0.20.10", proto="TCP", dst_port="80"}[1m]))
+            / clamp_min(sum(rate(goflow_packets_total{dst_ip="10.0.20.10", proto="TCP", dst_port="80"}[1m])), 1)) < 150
+          )
+        for: 5s
+        keep_firing_for: 1m
+        labels:
+          severity: critical
+          attack_type: "SYN Flood"
+          action: tcp_intercept
+        annotations:
+          cause: "Lưu lượng TCP tăng rất cao. Kích thước gói < 150B (Đặc trưng SYN Flood)."
+
+      # ==========================================
+      # 2. HTTP FLOOD (gói tin mang payload, trung bình >= 150B)
+      # ==========================================
+      - alert: HTTP_Flood_Warning
+        expr: |
+          (
+            (sum(rate(goflow_packets_total{dst_ip="10.0.20.10", proto="TCP", dst_port="80"}[1m])) / webserver:baseline_tcp80_pps) * 100 > 150
+          )
+          and
+          (
+            (sum(rate(goflow_packets_total{dst_ip="10.0.20.10", proto="TCP", dst_port="80"}[1m])) / webserver:baseline_tcp80_pps) * 100 <= 250
+          )
+          and
+          (
+            (sum(rate(goflow_bytes_total{dst_ip="10.0.20.10", proto="TCP", dst_port="80"}[1m]))
+            / clamp_min(sum(rate(goflow_packets_total{dst_ip="10.0.20.10", proto="TCP", dst_port="80"}[1m])), 1)) >= 150
+          )
+        for: 5s
+        labels:
+          severity: warning
+          attack_type: "HTTP Flood"
+          action: alert_only
+        annotations:
+          cause: "Lưu lượng TCP tăng nhẹ. Kích thước gói trung bình >= 150B."
+
+      - alert: HTTP_Flood_Critical
+        expr: |
+          (
+            (sum(rate(goflow_packets_total{dst_ip="10.0.20.10", proto="TCP", dst_port="80"}[1m])) / webserver:baseline_tcp80_pps) * 100 > 250
+          )
+          and
+          (
+            (sum(rate(goflow_bytes_total{dst_ip="10.0.20.10", proto="TCP", dst_port="80"}[1m]))
+            / clamp_min(sum(rate(goflow_packets_total{dst_ip="10.0.20.10", proto="TCP", dst_port="80"}[1m])), 1)) >= 150
+          )
+        for: 5s
+        keep_firing_for: 1m
+        labels:
+          severity: critical
+          attack_type: "HTTP Flood"
+          action: rate_limit_http
+        annotations:
+          cause: "Lưu lượng TCP tăng rất cao. Kích thước gói >= 150B (Đặc trưng HTTP Flood)."
+
+      # ==========================================
+      # 3. UDP FLOOD (giữ nguyên điều kiện sàn pps > 100)
+      # ==========================================
+      - alert: UDP_Flood_Warning
+        expr: |
+          (
+            (sum(rate(goflow_packets_total{dst_ip="10.0.20.10", proto="UDP"}[1m])) / webserver:baseline_udp_pps) * 100 > 150
+          )
+          and
+          (
+            (sum(rate(goflow_packets_total{dst_ip="10.0.20.10", proto="UDP"}[1m])) / webserver:baseline_udp_pps) * 100 <= 250
+          )
+          and
+          (
+            sum(rate(goflow_packets_total{dst_ip="10.0.20.10", proto="UDP"}[1m])) > 100
+          )
+        for: 5s
+        labels:
+          severity: warning
+          attack_type: "UDP Flood"
+          action: alert_only
+        annotations:
+          cause: "Lưu lượng UDP đến Web Server tăng cao."
+
+      - alert: UDP_Flood_Critical
+        expr: |
+          (
+            (sum(rate(goflow_packets_total{dst_ip="10.0.20.10", proto="UDP"}[1m])) / webserver:baseline_udp_pps) * 100 > 250
+          )
+          and
+          (
+            sum(rate(goflow_packets_total{dst_ip="10.0.20.10", proto="UDP"}[1m])) > 100
+          )
+        for: 5s
+        keep_firing_for: 1m
+        labels:
+          severity: critical
+          attack_type: "UDP Flood"
+          action: rate_limit_udp
+        annotations:
+          cause: "Lưu lượng UDP đến Web Server tăng rất cao."
+
+      # ==========================================
+      # 4. HIGH TCP CONNECTIONS / SLOWLORIS (giữ nguyên 50/150)
+      # ==========================================
+      - alert: High_TCP_Connections_Warning
+        expr: node_netstat_Tcp_CurrEstab > 50 and node_netstat_Tcp_CurrEstab <= 150
+        for: 10s
+        labels:
+          severity: warning
+          attack_type: "High TCP Connections"
+          action: alert_only
+        annotations:
+          cause: "Số lượng kết nối TCP hiện tại tăng cao (>50)."
+
+      - alert: High_TCP_Connections_Critical
+        expr: node_netstat_Tcp_CurrEstab > 150
+        for: 10s
+        keep_firing_for: 1m
+        labels:
+          severity: critical
+          attack_type: "High TCP Connections"
+          action: rate_limit_http
+        annotations:
+          cause: "Số lượng kết nối TCP hiện tại vượt 150. Cần kiểm tra."
