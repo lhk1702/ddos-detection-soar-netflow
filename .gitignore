@@ -1,0 +1,25 @@
+# Bí mật
+.env
+*.pem
+*.key
+soar_key
+soar_key.pub
+id_rsa*
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Dữ liệu và log chạy thử
+*.log
+prometheus/data/
+grafana/data/
+alertmanager/data/
+
+# Hệ điều hành / trình soạn thảo
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
