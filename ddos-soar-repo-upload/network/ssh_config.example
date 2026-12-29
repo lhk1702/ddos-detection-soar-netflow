@@ -1,0 +1,17 @@
+Host 192.168.244.10
+    HostName 192.168.244.10
+    User soar-bot
+    IdentityFile ~/.ssh/soar_key
+    KexAlgorithms +diffie-hellman-group14-sha1
+    HostKeyAlgorithms +ssh-rsa
+    PubkeyAuthentication yes
+    PasswordAuthentication no
+
+Host 192.168.244.11
+    HostName 192.168.244.11
+    User soar-bot
+    IdentityFile ~/.ssh/soar_key
+    KexAlgorithms +diffie-hellman-group14-sha1
+    HostKeyAlgorithms +ssh-rsa
+    PubkeyAuthentication yes
+    PasswordAuthentication no
