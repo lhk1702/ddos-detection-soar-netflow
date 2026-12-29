@@ -136,16 +136,7 @@ Grafana tại `http://<ip-ubuntu>:3000`, Prometheus tại `:9090`, Alertmanager 
 - Cấu hình router, địa chỉ IP và ngưỡng trong repo là của mô hình lab, cần điều chỉnh trước khi dùng ở môi trường khác.
 - Token Telegram, mật khẩu và khóa SSH **không** nằm trong repo. Dùng biến môi trường như trong `.env.example`.
 
-## Nhóm thực hiện
-
-Nhóm 119, lớp D22VT, Khoa Viễn thông 1, PTIT:
-
-- Nguyễn Thành Duy
-- Đinh Tiến Đạt
+## Thực hiện
 - Lương Hải Khoa
 
 Giảng viên hướng dẫn: ThS. Lê Tùng Hoa.
-
-## Giấy phép
-
-[MIT](LICENSE)
