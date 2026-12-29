@@ -1,4 +1,0 @@
-flask
-netmiko
-requests
-prometheus-client
